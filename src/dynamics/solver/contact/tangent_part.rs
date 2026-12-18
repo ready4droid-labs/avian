@@ -206,7 +206,7 @@ impl ContactTangentPart {
         }
         #[cfg(feature = "3d")]
         {
-            // rocket-soccar patch (PATCHED.md): one friction direction, as
+            // rocket-soccar patch (ROCKET_SOCCAR.md): one friction direction, as
             // Bullet without SOLVER_USE_2_FRICTION_DIRECTIONS (RocketSim's
             // solver mode): a 1D constraint along the first tangent, its
             // accumulated impulse clamped to +-friction x normal impulse.

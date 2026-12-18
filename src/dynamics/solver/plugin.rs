@@ -675,7 +675,7 @@ pub struct ContactConstraints(pub Vec<ContactConstraint>);
 pub(super) struct BodyQuery {
     pub(super) rb: Read<RigidBody>,
     pub(super) linear_velocity: Read<LinearVelocity>,
-    // rocket-soccar patch (PATCHED.md): friction directions from the
+    // rocket-soccar patch (ROCKET_SOCCAR.md): friction directions from the
     // contact point's velocity, spin included, as Bullet's.
     pub(super) angular_velocity: Option<Read<AngularVelocity>>,
     pub(super) index: Option<Read<SolverBodyIndex>>,
@@ -1078,7 +1078,7 @@ fn solve_restitution_internal(
             constraint.apply_restitution(body1, body2, inertia1, inertia2, threshold);
         }
     }
-    // rocket-soccar patch (PATCHED.md, change 3): friction again, its limit
+    // rocket-soccar patch (ROCKET_SOCCAR.md, patch 4): friction again, its limit
     // now counting the bounce, as Bullet's solve does.
     constraint.solve_friction(body1, body2, inertia1, inertia2);
 }

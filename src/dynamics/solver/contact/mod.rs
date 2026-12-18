@@ -151,7 +151,7 @@ impl ContactConstraint {
 
         let effective_inverse_mass_sum = inv_mass1 + inv_mass2;
 
-        // rocket-soccar patch (PATCHED.md): Bullet takes the direction from
+        // rocket-soccar patch (ROCKET_SOCCAR.md): Bullet takes the direction from
         // each point's velocity, spin included; a manifold shares one here,
         // so take its deepest point's.
         let (velocity1, velocity2) = manifold
@@ -390,7 +390,7 @@ impl ContactConstraint {
         }
     }
 
-    /// rocket-soccar patch (PATCHED.md, change 3): friction alone, limited
+    /// rocket-soccar patch (ROCKET_SOCCAR.md, patch 4): friction alone, limited
     /// by the normal impulses as they are now (after restitution).
     pub fn solve_friction(
         &mut self,
@@ -527,7 +527,7 @@ fn compute_tangent_directions(
         let tangent_velocity =
             relative_velocity - force_direction * force_direction.dot(relative_velocity);
 
-        // rocket-soccar patch (PATCHED.md): Bullet's direction, as RocketSim
+        // rocket-soccar patch (ROCKET_SOCCAR.md): Bullet's direction, as RocketSim
         // runs it (`convertContact`): the sliding velocity if its length² in
         // Bullet units (2 per metre) is over FLT_EPSILON, else
         // `btPlaneSpace1` of the normal. Rounding error from a body moving
