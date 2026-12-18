@@ -1,3 +1,5 @@
+> **This is the `rocket-soccar` branch:** Avian with patches for a game. What changed and why: [ROCKET_SOCCAR.md](ROCKET_SOCCAR.md).
+
 # ![Avian Physics](https://raw.githubusercontent.com/Jondolf/avian/avian/assets/branding/logo.svg)
 
 [![MIT/Apache 2.0](https://img.shields.io/badge/license-MIT%2FApache-blue.svg)](https://github.com/avianphysics/avian#license)
