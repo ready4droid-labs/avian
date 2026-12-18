@@ -689,6 +689,17 @@ impl<C: AnyCollider> NarrowPhase<'_, '_, C> {
                             let delta_separation = com12 + (r2 - r1);
                             point.penetration =
                                 point.base_penetration - delta_separation.dot(manifold.normal);
+
+                            // rocket-soccar patch: update the normal speed too. Restitution
+                            // reads it; kept from the frame the contact was made, a resting
+                            // body re-bounced at its first landing speed on every recycle.
+                            #[cfg(feature = "2d")]
+                            let relative_velocity = (lin_vel2 - lin_vel1) + ang_vel2 * r2.perp()
+                                - ang_vel1 * r1.perp();
+                            #[cfg(feature = "3d")]
+                            let relative_velocity =
+                                (lin_vel2 - lin_vel1) + ang_vel2.cross(r2) - ang_vel1.cross(r1);
+                            point.normal_speed = relative_velocity.dot(manifold.normal);
                         });
                     });
 
