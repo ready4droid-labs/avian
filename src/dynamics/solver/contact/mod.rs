@@ -277,6 +277,7 @@ impl ContactConstraint {
         inertia2: &SolverBodyInertia,
         delta_secs: f32,
         max_overlap_solve_speed: f32,
+        split_erp: Option<f32>,
     ) {
         let inv_mass1 = inertia1.effective_inv_mass();
         let inv_mass2 = inertia2.effective_inv_mass();
@@ -301,14 +302,44 @@ impl ContactConstraint {
             // Relative velocity at contact
             let relative_velocity = body2.velocity_at_point(r2) - body1.velocity_at_point(r1);
 
+            // rocket-soccar patch: Bullet's split impulse. The approach is
+            // stopped in full (no bias, no softness); the overlap is pushed
+            // out by a push velocity that moves positions only.
+            if let (true, Some(erp)) = (USE_BIAS && separation <= 0.0, split_erp) {
+                let push_speed = body2.push_linear_velocity
+                    + cross(body2.push_angular_velocity, r2)
+                    - body1.push_linear_velocity
+                    - cross(body1.push_angular_velocity, r1);
+                let target = (-separation * erp / delta_secs).min(max_overlap_solve_speed);
+                let part = &mut point.normal_part;
+                let push = part.effective_mass * (target - push_speed.dot(self.normal));
+                let new_push = (part.push_impulse + push).max(0.0);
+                let push = (new_push - part.push_impulse) * self.normal;
+                part.push_impulse = new_push;
+                body1.push_linear_velocity -= push * inv_mass1;
+                body1.push_angular_velocity -= inv_angular_inertia1 * cross(r1, push);
+                body2.push_linear_velocity += push * inv_mass2;
+                body2.push_angular_velocity += inv_angular_inertia2 * cross(r2, push);
+            }
+
             // Compute the incremental impulse. The clamping and impulse accumulation is handled by the method.
-            let impulse_magnitude = point.normal_part.solve_impulse::<USE_BIAS>(
-                separation,
-                relative_velocity,
-                self.normal,
-                max_overlap_solve_speed,
-                delta_secs,
-            );
+            let impulse_magnitude = if split_erp.is_some() && USE_BIAS && separation <= 0.0 {
+                point.normal_part.solve_impulse::<false>(
+                    separation,
+                    relative_velocity,
+                    self.normal,
+                    max_overlap_solve_speed,
+                    delta_secs,
+                )
+            } else {
+                point.normal_part.solve_impulse::<USE_BIAS>(
+                    separation,
+                    relative_velocity,
+                    self.normal,
+                    max_overlap_solve_speed,
+                    delta_secs,
+                )
+            };
 
             let impulse = impulse_magnitude * self.normal;
 

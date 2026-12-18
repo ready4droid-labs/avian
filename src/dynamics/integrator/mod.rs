@@ -527,14 +527,20 @@ fn clamp_velocities(
 /// Integrates the positions of bodies based on their velocities and the time step.
 pub fn integrate_positions(
     mut bodies: ResMut<SolverBodies>,
+    solver_config: Res<crate::dynamics::solver::SolverConfig>,
     time: Res<Time>,
     mut diagnostics: ResMut<SolverDiagnostics>,
 ) {
     let start = crate::utils::Instant::now();
 
     let delta_secs = time.delta_secs();
+    // rocket-soccar patch: the split impulse's push (zero without it).
+    let turn_erp = solver_config.split_impulse.map_or(0.0, |s| s.turn_erp);
 
     par_for_each(bodies.bodies_mut(), 4096, |_index, body| {
+        let push_linear = core::mem::take(&mut body.push_linear_velocity);
+        let push_angular = core::mem::take(&mut body.push_angular_velocity);
+
         // Skip bodies that have custom position integration.
         if body
             .flags
@@ -551,16 +557,18 @@ pub fn integrate_positions(
             ..
         } = body;
 
-        *delta_position += *linear_velocity * delta_secs;
+        *delta_position += (*linear_velocity + push_linear) * delta_secs;
         #[cfg(feature = "2d")]
         {
             // Note: We should probably use `add_angle_fast` here
-            *delta_rotation = Rot2::radians(*angular_velocity * delta_secs) * *delta_rotation;
+            *delta_rotation = Rot2::radians((*angular_velocity + push_angular * turn_erp) * delta_secs)
+                * *delta_rotation;
         }
         #[cfg(feature = "3d")]
         {
             *delta_rotation =
-                Quat::from_scaled_axis(*angular_velocity * delta_secs) * *delta_rotation;
+                Quat::from_scaled_axis((*angular_velocity + push_angular * turn_erp) * delta_secs)
+                    * *delta_rotation;
         }
     });
 

@@ -29,6 +29,10 @@ pub struct ContactNormalPart {
 
     /// The softness parameters used for tuning contact response.
     pub softness: SoftnessCoefficients,
+
+    /// rocket-soccar patch: the split impulse's accumulated push impulse
+    /// this step (Bullet's `m_appliedPushImpulse`).
+    pub push_impulse: f32,
 }
 
 impl ContactNormalPart {
@@ -106,6 +110,7 @@ impl ContactNormalPart {
             total_impulse: 0.0,
             effective_mass: k.recip_or_zero(),
             softness,
+            push_impulse: 0.0,
         }
     }
 

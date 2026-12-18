@@ -585,6 +585,24 @@ pub struct SolverConfig {
     ///
     /// Default: `1`
     pub restitution_iterations: usize,
+
+    /// rocket-soccar patch: resolve overlap as Bullet's split impulse does,
+    /// in place of the soft contact bias. `None` (the default) is Avian's own.
+    pub split_impulse: Option<SplitImpulse>,
+}
+
+/// rocket-soccar patch: Bullet's split impulse (`m_splitImpulse` with
+/// `m_splitImpulsePenetrationThreshold` never reached). The contact stops
+/// the bodies' approach in full (a hard constraint, no softness), and a
+/// separate push velocity removes `erp` of the overlap this step: it moves
+/// positions only, never velocities, so pushing apart adds no speed.
+#[derive(Clone, Copy, Debug, PartialEq, Reflect)]
+pub struct SplitImpulse {
+    /// Bullet's `m_erp2`: the share of the overlap pushed out in a step.
+    pub erp: f32,
+    /// Bullet's `m_splitImpulseTurnErp`: the share of the push's rotation
+    /// applied (Bullet: 0.1).
+    pub turn_erp: f32,
 }
 
 impl Default for SolverConfig {
@@ -596,6 +614,7 @@ impl Default for SolverConfig {
             warm_start_coefficient: 1.0,
             restitution_threshold: 1.0,
             restitution_iterations: 1,
+            split_impulse: None,
         }
     }
 }
@@ -866,6 +885,7 @@ fn solve_contacts<const USE_BIAS: bool>(
 
     let delta_secs = time.delta_secs();
     let max_overlap_solve_speed = solver_config.max_overlap_solve_speed * length_unit.0;
+    let split_erp = solver_config.split_impulse.map(|s| s.erp);
 
     let access = solver_bodies.access();
 
@@ -879,6 +899,7 @@ fn solve_contacts<const USE_BIAS: bool>(
             constraint,
             max_overlap_solve_speed,
             delta_secs,
+            split_erp,
         );
     }
 
@@ -895,6 +916,7 @@ fn solve_contacts<const USE_BIAS: bool>(
                 constraint,
                 max_overlap_solve_speed,
                 delta_secs,
+                split_erp,
             );
         });
     }
@@ -911,6 +933,7 @@ fn solve_contacts_internal<const USE_BIAS: bool>(
     constraint: &mut ContactConstraint,
     max_overlap_solve_speed: f32,
     delta_secs: f32,
+    split_erp: Option<f32>,
 ) {
     let mut dummy_body1 = SolverBody::DUMMY;
     let mut dummy_body2 = SolverBody::DUMMY;
@@ -948,6 +971,7 @@ fn solve_contacts_internal<const USE_BIAS: bool>(
         inertia2,
         delta_secs,
         max_overlap_solve_speed,
+        split_erp,
     );
 }
 

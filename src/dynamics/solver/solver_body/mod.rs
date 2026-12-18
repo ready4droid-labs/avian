@@ -89,6 +89,19 @@ pub struct SolverBody {
     ///
     /// 8 bytes in 2D and 16 bytes in 3D.
     pub delta_rotation: Rot,
+    /// rocket-soccar patch: the push velocity of Bullet's split impulse
+    /// ([`SplitImpulse`](crate::dynamics::solver::SplitImpulse)), moving the
+    /// body's position this step but never its velocity. Cleared by
+    /// position integration.
+    pub push_linear_velocity: Vector,
+    /// rocket-soccar patch: the split impulse's angular push (Bullet's
+    /// "turn velocity"), integrated scaled by `SplitImpulse::turn_erp`.
+    #[cfg(feature = "2d")]
+    pub push_angular_velocity: f32,
+    /// rocket-soccar patch: the split impulse's angular push (Bullet's
+    /// "turn velocity"), integrated scaled by `SplitImpulse::turn_erp`.
+    #[cfg(feature = "3d")]
+    pub push_angular_velocity: Vector,
     /// Flags for the body.
     ///
     /// 4 bytes.
@@ -105,6 +118,11 @@ impl SolverBody {
         angular_velocity: Vector::ZERO,
         delta_position: Vector::ZERO,
         delta_rotation: Rot::IDENTITY,
+        push_linear_velocity: Vector::ZERO,
+        #[cfg(feature = "2d")]
+        push_angular_velocity: 0.0,
+        #[cfg(feature = "3d")]
+        push_angular_velocity: Vector::ZERO,
         flags: SolverBodyFlags::empty(),
     };
 
