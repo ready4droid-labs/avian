@@ -598,6 +598,19 @@ pub struct SolverConfig {
     /// positive distances). How far apart contacts form is then the
     /// collision distance: see `NarrowPhaseConfig::contact_tolerance`.
     pub speculative_contacts: bool,
+
+    /// rocket-soccar patch: if non-zero, contacts are solved as Bullet's
+    /// sequential impulse solver does, in this many iterations (Bullet's
+    /// default is 10): each iteration sweeps every contact's normal, its
+    /// target velocity the bounce worked out before the solve
+    /// (restitution above `restitution_threshold`), then every contact's
+    /// friction. This replaces the relaxation, restitution and friction
+    /// passes. Contacts sharing a body (a ball pinched between a car and
+    /// the floor) settle together within the step, where one pass leaves
+    /// each blind to the others' bounce. Meant with `split_impulse`, and
+    /// with one substep (Bullet's one step). `0` (the default) is Avian's
+    /// own solve.
+    pub bullet_iterations: usize,
 }
 
 /// rocket-soccar patch: Bullet's split impulse (`m_splitImpulse` with
@@ -625,6 +638,7 @@ impl Default for SolverConfig {
             restitution_iterations: 1,
             split_impulse: None,
             speculative_contacts: true,
+            bullet_iterations: 0,
         }
     }
 }
@@ -900,6 +914,38 @@ fn solve_contacts<const USE_BIAS: bool>(
 
     let access = solver_bodies.access();
 
+    // rocket-soccar patch: Bullet's iterations (`SolverConfig::bullet_iterations`).
+    if solver_config.bullet_iterations > 0 {
+        if USE_BIAS {
+            let threshold = solver_config.restitution_threshold * length_unit.0;
+            for _ in 0..solver_config.bullet_iterations {
+                for_each_contact(&access, &mut constraint_graph, |c, b1, b2, i1, i2| {
+                    c.solve_bullet_normals(
+                        b1,
+                        b2,
+                        i1,
+                        i2,
+                        delta_secs,
+                        max_overlap_solve_speed,
+                        split_erp,
+                        speculative,
+                        threshold,
+                    );
+                });
+                for_each_contact(&access, &mut constraint_graph, |c, b1, b2, i1, i2| {
+                    c.solve_friction(b1, b2, i1, i2);
+                });
+            }
+            for_each_contact(&access, &mut constraint_graph, |c, _, _, _, _| {
+                for point in c.points.iter_mut() {
+                    point.normal_part.total_impulse += point.normal_part.impulse;
+                }
+            });
+            diagnostics.solve_constraints += start.elapsed();
+        }
+        return;
+    }
+
     // Solve overflow constraints serially. They have lower priority, so they are solved first.
     for constraint in constraint_graph.colors[COLOR_OVERFLOW_INDEX]
         .contact_constraints
@@ -990,6 +1036,63 @@ fn solve_contacts_internal<const USE_BIAS: bool>(
     );
 }
 
+/// rocket-soccar patch: runs `f` on every contact constraint with its two
+/// bodies, the overflow constraints first, then each color in parallel (as
+/// `solve_contacts`).
+fn for_each_contact(
+    access: &SolverBodiesAccess,
+    constraint_graph: &mut ConstraintGraph,
+    f: impl Fn(
+        &mut ContactConstraint,
+        &mut SolverBody,
+        &mut SolverBody,
+        &SolverBodyInertia,
+        &SolverBodyInertia,
+    ) + Sync
+    + Send,
+) {
+    let run = |constraint: &mut ContactConstraint| {
+        let mut dummy_body1 = SolverBody::DUMMY;
+        let mut dummy_body2 = SolverBody::DUMMY;
+        let (mut body1, mut inertia1) = (&mut dummy_body1, &SolverBodyInertia::DUMMY);
+        let (mut body2, mut inertia2) = (&mut dummy_body2, &SolverBodyInertia::DUMMY);
+        // SAFETY: as in `solve_contacts_internal`.
+        let (b1, b2) = unsafe {
+            access.get_pair_unchecked_mut(constraint.body_index1, constraint.body_index2)
+        };
+        if let Some((body, inertia)) = b1 {
+            body1 = body;
+            inertia1 = inertia;
+        }
+        if let Some((body, inertia)) = b2 {
+            body2 = body;
+            inertia2 = inertia;
+        }
+        match constraint.relative_dominance.cmp(&0) {
+            Ordering::Greater => inertia1 = &SolverBodyInertia::DUMMY,
+            Ordering::Less => inertia2 = &SolverBodyInertia::DUMMY,
+            _ => {}
+        }
+        f(constraint, body1, body2, inertia1, inertia2);
+    };
+    for constraint in constraint_graph.colors[COLOR_OVERFLOW_INDEX]
+        .contact_constraints
+        .iter_mut()
+    {
+        run(constraint);
+    }
+    for color in constraint_graph
+        .colors
+        .iter_mut()
+        .take(COLOR_OVERFLOW_INDEX)
+        .filter(|color| !color.contact_constraints.is_empty())
+    {
+        crate::utils::par_for_each(&mut color.contact_constraints, 64, |_i, constraint| {
+            run(constraint);
+        });
+    }
+}
+
 /// Iterates through contact constraints and applies impulses to account for [`Restitution`].
 ///
 /// Note that restitution with TGS Soft and speculative contacts may not be perfectly accurate.
@@ -1006,6 +1109,11 @@ fn solve_restitution(
     length_unit: Res<PhysicsLengthUnit>,
     mut diagnostics: ResMut<SolverDiagnostics>,
 ) {
+    // rocket-soccar patch: Bullet's iterations did restitution and friction.
+    if solver_config.bullet_iterations > 0 {
+        return;
+    }
+
     let start = crate::utils::Instant::now();
 
     // The restitution threshold determining the speed required for restitution to be applied.

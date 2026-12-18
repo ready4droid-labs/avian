@@ -398,6 +398,76 @@ impl ContactConstraint {
         }
     }
 
+    /// rocket-soccar patch: one Bullet iteration of the normal impulses
+    /// (`SolverConfig::bullet_iterations`). Each point's target is the
+    /// bounce, `restitution` times its approach before the solve if that is
+    /// above `threshold`, else a stop; overlap is pushed out by the split
+    /// impulse. Without speculative contacts a point still apart is solved
+    /// as touching (RocketSim's rule); with them, as Avian's speculative
+    /// contact.
+    #[allow(clippy::too_many_arguments)]
+    pub fn solve_bullet_normals(
+        &mut self,
+        body1: &mut SolverBody,
+        body2: &mut SolverBody,
+        inertia1: &SolverBodyInertia,
+        inertia2: &SolverBodyInertia,
+        delta_secs: f32,
+        max_overlap_solve_speed: f32,
+        split_erp: Option<f32>,
+        speculative: bool,
+        threshold: f32,
+    ) {
+        let inv_mass1 = inertia1.effective_inv_mass();
+        let inv_mass2 = inertia2.effective_inv_mass();
+        let inv_angular_inertia1 = inertia1.effective_inv_angular_inertia();
+        let inv_angular_inertia2 = inertia2.effective_inv_angular_inertia();
+        let delta_translation = body2.delta_position - body1.delta_position;
+        for point in self.points.iter_mut() {
+            let r1 = body1.delta_rotation * point.anchor1;
+            let r2 = body2.delta_rotation * point.anchor2;
+            let separation =
+                (delta_translation + (r2 - r1)).dot(self.normal) + point.initial_separation;
+            let (r1, r2) = (point.anchor1, point.anchor2);
+            let relative_velocity = body2.velocity_at_point(r2) - body1.velocity_at_point(r1);
+            let normal_speed = relative_velocity.dot(self.normal);
+
+            if let (true, Some(erp)) = (separation <= 0.0, split_erp) {
+                let push_speed = body2.push_linear_velocity
+                    + cross(body2.push_angular_velocity, r2)
+                    - body1.push_linear_velocity
+                    - cross(body1.push_angular_velocity, r1);
+                let target = (-separation * erp / delta_secs).min(max_overlap_solve_speed);
+                let part = &mut point.normal_part;
+                let push = part.effective_mass * (target - push_speed.dot(self.normal));
+                let new_push = (part.push_impulse + push).max(0.0);
+                let push = (new_push - part.push_impulse) * self.normal;
+                part.push_impulse = new_push;
+                body1.push_linear_velocity -= push * inv_mass1;
+                body1.push_angular_velocity -= inv_angular_inertia1 * cross(r1, push);
+                body2.push_linear_velocity += push * inv_mass2;
+                body2.push_angular_velocity += inv_angular_inertia2 * cross(r2, push);
+            }
+
+            let target = if speculative && separation > 0.0 {
+                -separation / delta_secs
+            } else if point.normal_speed < -threshold {
+                -self.restitution * point.normal_speed
+            } else {
+                0.0
+            };
+            let part = &mut point.normal_part;
+            let new_impulse =
+                (part.impulse + part.effective_mass * (target - normal_speed)).max(0.0);
+            let impulse = (new_impulse - part.impulse) * self.normal;
+            part.impulse = new_impulse;
+            body1.linear_velocity -= impulse * inv_mass1;
+            body1.angular_velocity -= inv_angular_inertia1 * cross(r1, impulse);
+            body2.linear_velocity += impulse * inv_mass2;
+            body2.angular_velocity += inv_angular_inertia2 * cross(r2, impulse);
+        }
+    }
+
     /// rocket-soccar patch (ROCKET_SOCCAR.md, patch 4): friction alone, limited
     /// by the normal impulses as they are now (after restitution).
     pub fn solve_friction(
