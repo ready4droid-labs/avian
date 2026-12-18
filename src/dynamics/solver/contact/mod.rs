@@ -110,6 +110,8 @@ impl ContactConstraint {
         inertia2: &SolverBodyInertia,
         linear_velocity1: Vector,
         linear_velocity2: Vector,
+        angular_velocity1: Vector,
+        angular_velocity2: Vector,
         contact_id: ContactId,
         manifold: &ContactManifold,
         manifold_index: usize,
@@ -149,8 +151,20 @@ impl ContactConstraint {
 
         let effective_inverse_mass_sum = inv_mass1 + inv_mass2;
 
-        let tangents =
-            compute_tangent_directions(manifold.normal, linear_velocity1, linear_velocity2);
+        // rocket-soccar patch (PATCHED.md): Bullet takes the direction from
+        // each point's velocity, spin included; a manifold shares one here,
+        // so take its deepest point's.
+        let (velocity1, velocity2) = manifold
+            .points
+            .iter()
+            .max_by(|a, b| a.penetration.total_cmp(&b.penetration))
+            .map_or((linear_velocity1, linear_velocity2), |p| {
+                (
+                    linear_velocity1 + angular_velocity1.cross(p.anchor1),
+                    linear_velocity2 + angular_velocity2.cross(p.anchor2),
+                )
+            });
+        let tangents = compute_tangent_directions(manifold.normal, velocity1, velocity2);
 
         let mut points = Vec::with_capacity(manifold.points.len());
 
@@ -413,6 +427,21 @@ impl ContactConstraint {
     }
 }
 
+/// rocket-soccar patch: Bullet's `btPlaneSpace1` first axis, in RL's axes
+/// (z up: ours with y and z swapped).
+#[cfg(feature = "3d")]
+fn bullet_plane_space(normal: Vector) -> Vector {
+    let n = Vector::new(normal.x, normal.z, normal.y);
+    let p = if n.z.abs() > core::f32::consts::FRAC_1_SQRT_2 {
+        let k = 1.0 / (n.y * n.y + n.z * n.z).sqrt();
+        Vector::new(0.0, -n.z * k, n.y * k)
+    } else {
+        let k = 1.0 / (n.x * n.x + n.y * n.y).sqrt();
+        Vector::new(-n.y * k, n.x * k, 0.0)
+    };
+    Vector::new(p.x, p.z, p.y)
+}
+
 /// Computes `DIM - 1` tangent directions.
 #[allow(unused_variables)]
 #[inline(always)]
@@ -432,9 +461,17 @@ fn compute_tangent_directions(
         let tangent_velocity =
             relative_velocity - force_direction * force_direction.dot(relative_velocity);
 
-        let tangent = tangent_velocity
-            .try_normalize()
-            .unwrap_or(force_direction.any_orthonormal_vector());
+        // rocket-soccar patch (PATCHED.md): Bullet's direction, as RocketSim
+        // runs it (`convertContact`): the sliding velocity if its length² in
+        // Bullet units (2 per metre) is over FLT_EPSILON, else
+        // `btPlaneSpace1` of the normal. Rounding error from a body moving
+        // straight along the normal used to normalize to a direction along
+        // the normal itself: no friction at all.
+        let tangent = if (tangent_velocity * 2.0).length_squared() > f32::EPSILON {
+            tangent_velocity.normalize()
+        } else {
+            bullet_plane_space(normal)
+        };
         let bitangent = force_direction.cross(tangent);
         [tangent, bitangent]
     }

@@ -656,6 +656,9 @@ pub struct ContactConstraints(pub Vec<ContactConstraint>);
 pub(super) struct BodyQuery {
     pub(super) rb: Read<RigidBody>,
     pub(super) linear_velocity: Read<LinearVelocity>,
+    // rocket-soccar patch (PATCHED.md): friction directions from the
+    // contact point's velocity, spin included, as Bullet's.
+    pub(super) angular_velocity: Option<Read<AngularVelocity>>,
     pub(super) index: Option<Read<SolverBodyIndex>>,
 }
 
@@ -739,6 +742,8 @@ fn prepare_contact_constraints(
                 inertia2,
                 body1.linear_velocity.0,
                 body2.linear_velocity.0,
+                body1.angular_velocity.map_or(Vector::ZERO, |w| w.0),
+                body2.angular_velocity.map_or(Vector::ZERO, |w| w.0),
                 contact_pair.contact_id,
                 manifold,
                 manifold_index,

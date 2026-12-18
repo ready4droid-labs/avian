@@ -206,42 +206,21 @@ impl ContactTangentPart {
         }
         #[cfg(feature = "3d")]
         {
-            // Compute the relative velocity along the tangents.
-            // Add the relative velocity along the surface to the total tangent speed.
-            let relative_velocity = relative_velocity + surface_velocity;
-            let tangent_speed1 = relative_velocity.dot(tangent_directions[0]);
-            let tangent_speed2 = relative_velocity.dot(tangent_directions[1]);
-
-            // Solve the two tangent directions simultaneously.
-            // Based on Rapier's two-body constraint.
-            // https://github.com/dimforge/rapier/blob/af1ac9baa26b1199ae2728e91adf5345bcd1c693/src/dynamics/solver/contact_constraint/two_body_constraint_element.rs#L127-L133
-            let t11 = tangent_speed1.powi(2);
-            let t22 = tangent_speed2.powi(2);
-            let t12 = tangent_speed1 * tangent_speed2;
-            let inv = t11 * self.effective_inverse_mass[0]
-                + t22 * self.effective_inverse_mass[1]
-                + t12 * self.effective_inverse_mass[2];
-
-            // Compute the effective mass "seen" by the constraint along the tangent.
-            // Note the guard against division by zero.
-            let effective_mass = (t11 + t22) * inv.recip();
-
-            // TODO: Could this be handled earlier reliably?
-            if !effective_mass.is_finite() {
+            // rocket-soccar patch (PATCHED.md): one friction direction, as
+            // Bullet without SOLVER_USE_2_FRICTION_DIRECTIONS (RocketSim's
+            // solver mode): a 1D constraint along the first tangent, its
+            // accumulated impulse clamped to +-friction x normal impulse.
+            let tangent = tangent_directions[0];
+            let tangent_speed = (relative_velocity + surface_velocity).dot(tangent);
+            let inverse_mass = self.effective_inverse_mass[0];
+            if inverse_mass <= 0.0 || !inverse_mass.is_finite() {
                 return Vector::ZERO;
             }
-
-            // Compute the incremental tangent impoulse.
-            let delta_impulse = effective_mass * Vec2::new(tangent_speed1, tangent_speed2);
-
-            // Clamp the accumulated impulse.
-            let new_impulse = (self.impulse - delta_impulse).clamp_length_max(impulse_limit);
-            let impulse = new_impulse - self.impulse;
-
-            self.impulse = new_impulse;
-
-            // Return the clamped incremental friction impulse.
-            impulse.x * tangent_directions[0] + impulse.y * tangent_directions[1]
+            let delta = -tangent_speed / inverse_mass;
+            let new_x = (self.impulse.x + delta).clamp(-impulse_limit, impulse_limit);
+            let impulse = new_x - self.impulse.x;
+            self.impulse = Vec2::new(new_x, 0.0);
+            impulse * tangent
         }
     }
 }
