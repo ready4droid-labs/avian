@@ -1015,10 +1015,6 @@ fn solve_restitution_internal(
 ) {
     let restitution = constraint.restitution;
 
-    if restitution == 0.0 {
-        return;
-    }
-
     let mut dummy_body1 = SolverBody::DUMMY;
     let mut dummy_body2 = SolverBody::DUMMY;
 
@@ -1053,9 +1049,14 @@ fn solve_restitution_internal(
     let point_count = constraint.points.len();
     let iterations = if point_count > 1 { iterations } else { 1 };
 
-    for _ in 0..iterations {
-        constraint.apply_restitution(body1, body2, inertia1, inertia2, threshold);
+    if restitution != 0.0 {
+        for _ in 0..iterations {
+            constraint.apply_restitution(body1, body2, inertia1, inertia2, threshold);
+        }
     }
+    // rocket-soccar patch (PATCHED.md, change 3): friction again, its limit
+    // now counting the bounce, as Bullet's solve does.
+    constraint.solve_friction(body1, body2, inertia1, inertia2);
 }
 
 /// Copies contact impulses from [`ContactConstraints`] to the contacts in the [`ContactGraph`].

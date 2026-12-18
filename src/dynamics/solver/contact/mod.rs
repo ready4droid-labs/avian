@@ -359,6 +359,41 @@ impl ContactConstraint {
         }
     }
 
+    /// rocket-soccar patch (PATCHED.md, change 3): friction alone, limited
+    /// by the normal impulses as they are now (after restitution).
+    pub fn solve_friction(
+        &mut self,
+        body1: &mut SolverBody,
+        body2: &mut SolverBody,
+        inertia1: &SolverBodyInertia,
+        inertia2: &SolverBodyInertia,
+    ) {
+        let inv_mass1 = inertia1.effective_inv_mass();
+        let inv_mass2 = inertia2.effective_inv_mass();
+        let inv_angular_inertia1 = inertia1.effective_inv_angular_inertia();
+        let inv_angular_inertia2 = inertia2.effective_inv_angular_inertia();
+        let tangent_directions = self.tangent_directions();
+        for point in self.points.iter_mut() {
+            let Some(ref mut friction_part) = point.tangent_part else {
+                continue;
+            };
+            let r1 = point.anchor1;
+            let r2 = point.anchor2;
+            let relative_velocity = body2.velocity_at_point(r2) - body1.velocity_at_point(r1);
+            let impulse = friction_part.solve_impulse(
+                tangent_directions,
+                relative_velocity,
+                self.tangent_velocity,
+                self.friction,
+                point.normal_part.impulse,
+            );
+            body1.linear_velocity -= impulse * inv_mass1;
+            body1.angular_velocity -= inv_angular_inertia1 * cross(r1, impulse);
+            body2.linear_velocity += impulse * inv_mass2;
+            body2.angular_velocity += inv_angular_inertia2 * cross(r2, impulse);
+        }
+    }
+
     /// Applies [restitution](`Restitution`) for the given bodies if the relative speed
     /// along the contact normal exceeds the given `threshold`.
     pub fn apply_restitution(
