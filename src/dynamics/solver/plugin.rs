@@ -589,6 +589,15 @@ pub struct SolverConfig {
     /// rocket-soccar patch: resolve overlap as Bullet's split impulse does,
     /// in place of the soft contact bias. `None` (the default) is Avian's own.
     pub split_impulse: Option<SplitImpulse>,
+
+    /// rocket-soccar patch: if `true` (the default), a contact whose shapes
+    /// are still apart is speculative: the bodies may close the gap before
+    /// it pushes back. If `false`, it stops their approach in full at
+    /// whatever gap it formed, as RocketSim's Bullet does (RocketSim
+    /// comments out `velocityError -= penetration * invTimeStep` for
+    /// positive distances). How far apart contacts form is then the
+    /// collision distance: see `NarrowPhaseConfig::contact_tolerance`.
+    pub speculative_contacts: bool,
 }
 
 /// rocket-soccar patch: Bullet's split impulse (`m_splitImpulse` with
@@ -615,6 +624,7 @@ impl Default for SolverConfig {
             restitution_threshold: 1.0,
             restitution_iterations: 1,
             split_impulse: None,
+            speculative_contacts: true,
         }
     }
 }
@@ -886,6 +896,7 @@ fn solve_contacts<const USE_BIAS: bool>(
     let delta_secs = time.delta_secs();
     let max_overlap_solve_speed = solver_config.max_overlap_solve_speed * length_unit.0;
     let split_erp = solver_config.split_impulse.map(|s| s.erp);
+    let speculative = solver_config.speculative_contacts;
 
     let access = solver_bodies.access();
 
@@ -900,6 +911,7 @@ fn solve_contacts<const USE_BIAS: bool>(
             max_overlap_solve_speed,
             delta_secs,
             split_erp,
+            speculative,
         );
     }
 
@@ -917,6 +929,7 @@ fn solve_contacts<const USE_BIAS: bool>(
                 max_overlap_solve_speed,
                 delta_secs,
                 split_erp,
+                speculative,
             );
         });
     }
@@ -934,6 +947,7 @@ fn solve_contacts_internal<const USE_BIAS: bool>(
     max_overlap_solve_speed: f32,
     delta_secs: f32,
     split_erp: Option<f32>,
+    speculative: bool,
 ) {
     let mut dummy_body1 = SolverBody::DUMMY;
     let mut dummy_body2 = SolverBody::DUMMY;
@@ -972,6 +986,7 @@ fn solve_contacts_internal<const USE_BIAS: bool>(
         delta_secs,
         max_overlap_solve_speed,
         split_erp,
+        speculative,
     );
 }
 

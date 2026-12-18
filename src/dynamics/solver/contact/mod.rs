@@ -278,6 +278,7 @@ impl ContactConstraint {
         delta_secs: f32,
         max_overlap_solve_speed: f32,
         split_erp: Option<f32>,
+        speculative: bool,
     ) {
         let inv_mass1 = inertia1.effective_inv_mass();
         let inv_mass2 = inertia2.effective_inv_mass();
@@ -294,6 +295,13 @@ impl ContactConstraint {
             // Compute current separation.
             let delta_separation = delta_translation + (r2 - r1);
             let separation = delta_separation.dot(self.normal) + point.initial_separation;
+            // rocket-soccar patch: without speculative contacts, a contact
+            // still apart acts as touching (`SolverConfig::speculative_contacts`).
+            let separation = if speculative {
+                separation
+            } else {
+                separation.min(0.0)
+            };
 
             // Fixed anchors
             let r1 = point.anchor1;

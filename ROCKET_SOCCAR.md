@@ -25,6 +25,9 @@ that only make sense for matching Bullet come after (scope
    friction limit includes the bounce.
 5. `feat(rocket-soccar): Bullet's split impulse, opt-in` —
    `SolverConfig::split_impulse`.
+6. `feat(rocket-soccar): contacts still apart stop the approach, opt-in` —
+   `SolverConfig::speculative_contacts: false`, RocketSim's change to
+   Bullet's contact solve.
 
 ## Moving to a new Avian release
 
