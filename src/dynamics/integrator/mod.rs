@@ -195,6 +195,16 @@ pub struct CustomVelocityIntegration;
 #[reflect(Component, Debug, Default)]
 pub struct CustomPositionIntegration;
 
+/// Turns off gyroscopic motion for a rigid body whose angular inertia isn't
+/// the same about every axis.
+///
+/// rocket-soccar patch (not in Avian 0.8.0): Bullet bodies can do without
+/// it (RocketSim clears `m_rigidbodyFlags` on its cars and ball), and a car
+/// matching RL's needs its box inertia without the gyroscopic term.
+#[derive(Component, Debug, Default, Reflect, Clone, Copy)]
+#[reflect(Component, Debug, Default)]
+pub struct NoGyroscopicMotion;
+
 /// Pre-computed data for speeding up velocity integration.
 ///
 /// This includes:

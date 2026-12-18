@@ -246,6 +246,7 @@ fn prepare_solver_bodies(
         Option<&LockedAxes>,
         Option<&Dominance>,
         Has<CustomPositionIntegration>,
+        Has<crate::dynamics::integrator::NoGyroscopicMotion>,
     )>,
 ) {
     let access = solver_bodies.access();
@@ -264,6 +265,7 @@ fn prepare_solver_bodies(
             locked_axes,
             dominance,
             custom_position_integration,
+            no_gyroscopic_motion,
         )| {
             // SAFETY: Each entity has a unique, valid solver body index, so the writes below
             //         target disjoint bodies and inertias.
@@ -315,7 +317,8 @@ fn prepare_solver_bodies(
                 // TODO: Should we scale the epsilon based on the `PhysicsLengthUnit`?
                 // TODO: We should only do this when the body is added or the local inertia tensor is changed.
                 let epsilon = 1e-6;
-                let is_gyroscopic = !locked_axes.is_rotation_locked()
+                let is_gyroscopic = !no_gyroscopic_motion
+                    && !locked_axes.is_rotation_locked()
                     && !angular_inertia.inverse().is_isotropic(epsilon);
 
                 solver_body
