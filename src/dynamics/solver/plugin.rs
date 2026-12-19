@@ -778,7 +778,7 @@ fn prepare_contact_constraints(
                 .get_inertia(index2)
                 .unwrap_or(&SolverBodyInertia::DUMMY);
 
-            let constraint = ContactConstraint::generate(
+            let mut constraint = ContactConstraint::generate(
                 index1,
                 index2,
                 inertia1,
@@ -793,6 +793,7 @@ fn prepare_contact_constraints(
                 narrow_phase_config.match_contacts,
                 &contact_softness,
             );
+            constraint.push_only = manifold.special;
 
             if !constraint.points.is_empty() {
                 color.contact_constraints.push(constraint);
@@ -800,12 +801,127 @@ fn prepare_contact_constraints(
         }
     });
 
+    merge_special_contacts(
+        &contact_graph,
+        &mut constraint_graph,
+        &bodies,
+        &solver_bodies,
+        &contact_softness,
+    );
+
     diagnostics.prepare_constraints += start.elapsed();
     diagnostics.contact_constraint_count = constraint_graph
         .colors
         .iter()
         .map(|color| color.contact_constraints.len())
         .sum::<usize>() as u32;
+}
+
+/// rocket-soccar patch (ROCKET_SOCCAR.md): each dynamic body's special points
+/// ([`ContactManifold::special`]; their constraints only push overlap out)
+/// become one more contact for its velocity: their normals (out of the other
+/// body) averaged and normalized, at their average distance from its centre
+/// along it, the other body treated as static, never pushing out. Solved
+/// after every other contact.
+fn merge_special_contacts(
+    contact_graph: &ContactGraph,
+    constraint_graph: &mut ConstraintGraph,
+    bodies: &Query<BodyQuery, RigidBodyActiveFilter>,
+    solver_bodies: &SolverBodies,
+    contact_softness: &ContactSoftnessCoefficients,
+) {
+    struct Merge {
+        index: SolverBodyIndex,
+        entity: Entity,
+        normal: Vector,
+        distance: f32,
+        count: usize,
+        friction: f32,
+        restitution: f32,
+        contact_id: crate::collision::contact_types::ContactId,
+    }
+    let mut merges: Vec<Merge> = Vec::new();
+    for color in constraint_graph.colors.iter() {
+        for c in color.contact_constraints.iter().filter(|c| c.push_only) {
+            let Some((_, pair)) = contact_graph.get_by_id(c.contact_id) else {
+                continue;
+            };
+            // The dynamic side: the one with a solver body.
+            let (index, entity, sign, body_is_1) = if c.body_index1 != SolverBodyIndex::INVALID {
+                (c.body_index1, pair.body1, -1.0, true)
+            } else {
+                (c.body_index2, pair.body2, 1.0, false)
+            };
+            let Some(entity) = entity else {
+                continue;
+            };
+            let at = match merges.iter().position(|m| m.index == index) {
+                Some(i) => i,
+                None => {
+                    merges.push(Merge {
+                        index,
+                        entity,
+                        normal: Vector::ZERO,
+                        distance: 0.0,
+                        count: 0,
+                        friction: c.friction,
+                        restitution: c.restitution,
+                        contact_id: c.contact_id,
+                    });
+                    merges.len() - 1
+                }
+            };
+            let m = &mut merges[at];
+            for p in &c.points {
+                m.normal += c.normal * sign;
+                m.distance += if body_is_1 { p.anchor1 } else { p.anchor2 }.length();
+                m.count += 1;
+            }
+            m.friction = c.friction;
+            m.restitution = c.restitution;
+        }
+    }
+    for m in merges {
+        let Some(out) = m.normal.try_normalize() else {
+            continue;
+        };
+        let Ok(body) = bodies.get(m.entity) else {
+            continue;
+        };
+        let Some(inertia) = solver_bodies.get_inertia(m.index) else {
+            continue;
+        };
+        let distance = m.distance / m.count as f32;
+        let anchor = -out * distance;
+        let linear = body.linear_velocity.0;
+        let angular = body.angular_velocity.map_or(Vector::ZERO, |w| w.0);
+        let mut point = ContactPoint::new(anchor, anchor, RVector::ZERO, -distance);
+        // Body 2 (the other, at rest) relative to the body, along the
+        // normal from the body to the other.
+        point.normal_speed = (linear + angular.cross(anchor)).dot(out);
+        let mut manifold = ContactManifold::new([point], -out);
+        manifold.friction = m.friction;
+        manifold.restitution = m.restitution;
+        let mut constraint = ContactConstraint::generate(
+            m.index,
+            SolverBodyIndex::INVALID,
+            inertia,
+            &SolverBodyInertia::DUMMY,
+            linear,
+            Vector::ZERO,
+            angular,
+            Vector::ZERO,
+            m.contact_id,
+            &manifold,
+            0,
+            false,
+            contact_softness,
+        );
+        constraint.merged = true;
+        constraint_graph.colors[COLOR_OVERFLOW_INDEX]
+            .contact_constraints
+            .push(constraint);
+    }
 }
 
 /// Warm starts the solver by applying the impulses from the previous frame or substep.
@@ -1078,6 +1194,7 @@ fn for_each_contact(
     for constraint in constraint_graph.colors[COLOR_OVERFLOW_INDEX]
         .contact_constraints
         .iter_mut()
+        .filter(|c| !c.merged)
     {
         run(constraint);
     }
@@ -1090,6 +1207,14 @@ fn for_each_contact(
         crate::utils::par_for_each(&mut color.contact_constraints, 64, |_i, constraint| {
             run(constraint);
         });
+    }
+    // Merged contacts last.
+    for constraint in constraint_graph.colors[COLOR_OVERFLOW_INDEX]
+        .contact_constraints
+        .iter_mut()
+        .filter(|c| c.merged)
+    {
+        run(constraint);
     }
 }
 
@@ -1217,6 +1342,9 @@ fn store_contact_impulses(
 
     for color in constraint_graph.colors.iter_mut() {
         for constraint in &mut color.contact_constraints {
+            if constraint.merged {
+                continue;
+            }
             let Some(manifold) = contact_graph.get_manifold_mut(ContactManifoldHandle {
                 contact_id: constraint.contact_id,
                 manifold_index: constraint.manifold_index,

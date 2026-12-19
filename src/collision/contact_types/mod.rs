@@ -384,6 +384,13 @@ pub struct ContactManifold {
     /// such as conveyor belts.
     #[cfg(feature = "3d")]
     pub tangent_velocity: Vector,
+    /// rocket-soccar patch (ROCKET_SOCCAR.md): a special contact (our
+    /// ball against the arena). Its points
+    /// only push overlap out; the solver bounces and slides the dynamic body
+    /// on one contact made of all its special points (their normals
+    /// averaged, at their average distance from its centre). Set by a
+    /// collision hook. `false` by default.
+    pub special: bool,
 }
 
 impl ContactManifold {
@@ -405,6 +412,7 @@ impl ContactManifold {
             tangent_speed: 0.0,
             #[cfg(feature = "3d")]
             tangent_velocity: Vector::ZERO,
+            special: false,
         }
     }
 

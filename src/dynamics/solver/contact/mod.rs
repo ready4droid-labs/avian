@@ -99,6 +99,12 @@ pub struct ContactConstraint {
     pub contact_id: ContactId,
     /// The index of the contact manifold in the [`ContactPair`].
     pub manifold_index: usize,
+    /// rocket-soccar patch: from a special manifold
+    /// ([`ContactManifold::special`]): pushes overlap out, no velocity part.
+    pub push_only: bool,
+    /// rocket-soccar patch: a body's special points as one contact, made by
+    /// the solver (no manifold of its own: its impulses aren't stored).
+    pub merged: bool,
 }
 
 impl ContactConstraint {
@@ -221,6 +227,8 @@ impl ContactConstraint {
             points,
             contact_id,
             manifold_index,
+            push_only: false,
+            merged: false,
         }
     }
 
@@ -449,6 +457,9 @@ impl ContactConstraint {
                 body2.push_angular_velocity += inv_angular_inertia2 * cross(r2, push);
             }
 
+            if self.push_only {
+                continue;
+            }
             let target = if speculative && separation > 0.0 {
                 -separation / delta_secs
             } else if point.normal_speed < -threshold {
@@ -477,6 +488,9 @@ impl ContactConstraint {
         inertia1: &SolverBodyInertia,
         inertia2: &SolverBodyInertia,
     ) {
+        if self.push_only {
+            return;
+        }
         let inv_mass1 = inertia1.effective_inv_mass();
         let inv_mass2 = inertia2.effective_inv_mass();
         let inv_angular_inertia1 = inertia1.effective_inv_angular_inertia();

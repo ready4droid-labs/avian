@@ -28,6 +28,16 @@ that only make sense for matching Bullet come after (scope
 6. `feat(rocket-soccar): contacts still apart stop the approach, opt-in` —
    `SolverConfig::speculative_contacts: false`, RocketSim's change to
    Bullet's contact solve.
+7. `feat(rocket-soccar): Bullet's iterative contact solve, opt-in` —
+   `SolverConfig::bullet_iterations`: sweeps of every normal, its target
+   the bounce worked out up front, then every friction.
+8. `feat(rocket-soccar): a body bounces on one contact made of many` —
+   `ContactManifold::special`, set by a collision hook. Special points
+   only push overlap out; the dynamic body bounces and slides on one
+   contact made of all of them: their normals averaged and normalized, at
+   their average distance from its centre, solved last, the other body
+   taken as static. Rocket League's ball against its arena does this
+   (measured from recordings of the game).
 
 ## Moving to a new Avian release
 
